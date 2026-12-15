@@ -13,7 +13,7 @@ const MENSAJE_DESPERTANDO =
   'El servidor está despertando, puede tardar hasta 1 minuto…'
 
 // Pantalla de acceso: solo se puede entrar a la app iniciando sesión o registrándose
-function Acceso({ alEntrar }) {
+function Acceso({ alEntrar, mensajeInicial = '' }) {
   const [vista, setVista] = useState('login')
 
   const [email, setEmail] = useState('')
@@ -23,7 +23,7 @@ function Acceso({ alEntrar }) {
   const [lastName, setLastName] = useState('')
   const [rut, setRut] = useState('')
 
-  const [feedback, setFeedback] = useState('')
+  const [feedback, setFeedback] = useState(mensajeInicial)
   const [enviando, setEnviando] = useState(false)
 
   // el backend en Render (free) duerme tras ~15 min: al montar la pantalla

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   buscarUsuarios,
   dejarDeSeguirUsuario,
-  obtenerAmigos,
+  obtenerSeguidores,
+  obtenerSiguiendo,
   seguirUsuario,
 } from '../services/usuario'
 
@@ -48,7 +49,11 @@ function FilaResultado({
         <p className="truncate text-sm font-semibold text-cft-carbon">
           {nombreCompleto(usuario)}
         </p>
-        <p className="text-xs text-neutral-400">Compañero CFT</p>
+        <p className="text-xs text-neutral-400">
+          Compañero CFT
+          {Number.isInteger(usuario.followersCount) &&
+            ` · ${usuario.followersCount} ${usuario.followersCount === 1 ? 'seguidor' : 'seguidores'}`}
+        </p>
       </div>
 
       {siguiendo ? (
@@ -120,6 +125,12 @@ function TarjetaAmigo({ usuario, indice, enviando, alConfirmarDejar }) {
       <h3 className="mt-3 w-full truncate text-sm font-semibold text-cft-carbon">
         {nombreCompleto(usuario)}
       </h3>
+      {Number.isInteger(usuario.followersCount) && (
+        <p className="mt-1 text-xs text-neutral-500">
+          {usuario.followersCount}{' '}
+          {usuario.followersCount === 1 ? 'seguidor' : 'seguidores'}
+        </p>
+      )}
       <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-cft-durazno/30 px-2.5 py-0.5 text-[11px] font-medium text-cft-naranja">
         <svg
           className="h-3 w-3"
@@ -159,6 +170,29 @@ function TarjetaAmigo({ usuario, indice, enviando, alConfirmarDejar }) {
         </svg>
         Dejar de seguir
       </button>
+    </article>
+  )
+}
+
+function TarjetaSeguidor({ usuario, indice, tambienSigo }) {
+  const gradiente = AVATAR_GRADIENTS[indice % AVATAR_GRADIENTS.length]
+
+  return (
+    <article className="flex flex-col items-center rounded-2xl border border-neutral-200 bg-white p-5 text-center shadow-sm">
+      <div
+        className={`flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br ${gradiente} text-lg font-bold text-white ring-4 ring-cft-durazno/30`}
+      >
+        {iniciales(usuario)}
+      </div>
+      <h3 className="mt-3 w-full truncate text-sm font-semibold text-cft-carbon">
+        {nombreCompleto(usuario)}
+      </h3>
+      <span className="mt-2 inline-flex items-center rounded-full bg-cft-durazno/30 px-2.5 py-0.5 text-[11px] font-medium text-cft-naranja">
+        Te sigue
+      </span>
+      {tambienSigo && (
+        <span className="mt-1 text-xs text-neutral-500">También lo sigues</span>
+      )}
     </article>
   )
 }
@@ -231,10 +265,17 @@ function ModalDejarDeSeguir({ usuario, enviando, alCancelar, alConfirmar }) {
   )
 }
 
-function MisCompaneros({ alExpirarSesion }) {
+function MisCompaneros({
+  alExpirarSesion,
+  alCambiarSiguiendo,
+  alCambiarSeguidores,
+}) {
   const [amigos, setAmigos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const [seguidores, setSeguidores] = useState([])
+  const [cargandoSeguidores, setCargandoSeguidores] = useState(true)
+  const [errorSeguidores, setErrorSeguidores] = useState(null)
   const [busqueda, setBusqueda] = useState('')
   const [resultados, setResultados] = useState([])
   const [buscando, setBuscando] = useState(false)
@@ -250,19 +291,61 @@ function MisCompaneros({ alExpirarSesion }) {
     [amigos],
   )
 
-  // carga inicial: la lista de amigos al entrar a la vista
+  // carga inicial de las listas al entrar a la vista
   useEffect(() => {
-    obtenerAmigos()
-      .then(setAmigos)
+    let activa = true
+
+    obtenerSiguiendo()
+      .then((usuarios) => {
+        if (activa) setAmigos(usuarios)
+      })
       .catch((e) => {
+        if (!activa) return
         if (e.status === 401) {
           alExpirarSesion?.()
           return
         }
         setError(e.message)
       })
-      .finally(() => setCargando(false))
+      .finally(() => {
+        if (activa) setCargando(false)
+      })
+
+    obtenerSeguidores()
+      .then((usuarios) => {
+        if (activa) setSeguidores(usuarios)
+      })
+      .catch((e) => {
+        if (!activa) return
+        if (e.status === 401) {
+          alExpirarSesion?.()
+          return
+        }
+        setErrorSeguidores(e.message)
+      })
+      .finally(() => {
+        if (activa) setCargandoSeguidores(false)
+      })
+
+    return () => {
+      activa = false
+    }
   }, [alExpirarSesion])
+
+  useEffect(() => {
+    if (!cargando && !error) alCambiarSiguiendo?.(amigos.length)
+  }, [amigos.length, cargando, error, alCambiarSiguiendo])
+
+  useEffect(() => {
+    if (!cargandoSeguidores && !errorSeguidores) {
+      alCambiarSeguidores?.(seguidores.length)
+    }
+  }, [
+    seguidores.length,
+    cargandoSeguidores,
+    errorSeguidores,
+    alCambiarSeguidores,
+  ])
 
   // al teclear: menos de 2 caracteres limpia al tiro; con 2+ se marca
   // "buscando" y el efecto de abajo consulta tras el debounce
@@ -274,6 +357,8 @@ function MisCompaneros({ alExpirarSesion }) {
       setErrorBusqueda('')
       setBuscando(false)
     } else {
+      setResultados([])
+      setErrorBusqueda('')
       setBuscando(true)
     }
   }
@@ -318,21 +403,39 @@ function MisCompaneros({ alExpirarSesion }) {
     setConfirmarDejar(null)
   }
 
+  function actualizarContadorSeguidores(usuarioId, followersCount) {
+    if (!Number.isInteger(followersCount) || followersCount < 0) return
+
+    const actualizarLista = (usuarios) =>
+      usuarios.map((u) =>
+        u.id === usuarioId ? { ...u, followersCount } : u,
+      )
+
+    setResultados(actualizarLista)
+    setAmigos(actualizarLista)
+    setConfirmarDejar((actual) =>
+      actual?.id === usuarioId ? { ...actual, followersCount } : actual,
+    )
+  }
+
   async function seguir(u) {
     if (enviando[u.id]) return
     setEnviando((a) => ({ ...a, [u.id]: true }))
     setErrorAccion('')
     try {
-      await seguirUsuario(u.id)
+      const resultado = await seguirUsuario(u.id)
       agregarAmigo(u)
+      actualizarContadorSeguidores(u.id, resultado?.followersCount)
     } catch (e) {
       if (e.status === 401) {
         alExpirarSesion?.()
         return
       }
       // 409 "ya lo sigues" → el estado queda correcto igual
-      if (e.status === 409) agregarAmigo(u)
-      else setErrorAccion(e.message)
+      if (e.status === 409) {
+        agregarAmigo(u)
+        actualizarContadorSeguidores(u.id, e.datos?.followersCount)
+      } else setErrorAccion(e.message)
     } finally {
       setEnviando((a) => ({ ...a, [u.id]: false }))
     }
@@ -344,7 +447,8 @@ function MisCompaneros({ alExpirarSesion }) {
     setEnviando((a) => ({ ...a, [u.id]: true }))
     setErrorAccion('')
     try {
-      await dejarDeSeguirUsuario(u.id)
+      const resultado = await dejarDeSeguirUsuario(u.id)
+      actualizarContadorSeguidores(u.id, resultado?.followersCount)
       quitarAmigo(u.id)
     } catch (e) {
       if (e.status === 401) {
@@ -352,8 +456,10 @@ function MisCompaneros({ alExpirarSesion }) {
         return
       }
       // 409 "no sigues a este usuario" → sincroniza la lista igual
-      if (e.status === 409) quitarAmigo(u.id)
-      else setErrorAccion(e.message)
+      if (e.status === 409) {
+        actualizarContadorSeguidores(u.id, e.datos?.followersCount)
+        quitarAmigo(u.id)
+      } else setErrorAccion(e.message)
     } finally {
       setEnviando((a) => ({ ...a, [u.id]: false }))
     }
@@ -377,52 +483,58 @@ function MisCompaneros({ alExpirarSesion }) {
       </header>
 
       {/* buscador estilo Facebook: pill con icono, debounce 300ms */}
-      <div className="relative">
-        <svg
-          className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-neutral-400"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={2}
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+      <div>
+        <div className="relative">
+          <svg
+            className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-neutral-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+            />
+          </svg>
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => cambiarBusqueda(e.target.value)}
+            placeholder="Buscar compañeros por nombre o correo…"
+            aria-label="Buscar compañeros"
+            className="w-full rounded-full border border-neutral-200 bg-white py-3 pr-11 pl-11 text-sm text-cft-carbon shadow-sm placeholder-neutral-400 transition-colors outline-none focus:border-cft-naranja focus:ring-2 focus:ring-cft-naranja/20"
           />
-        </svg>
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => cambiarBusqueda(e.target.value)}
-          placeholder="Buscar compañeros por nombre o correo…"
-          aria-label="Buscar compañeros"
-          className="w-full rounded-full border border-neutral-200 bg-white py-3 pr-11 pl-11 text-sm text-cft-carbon shadow-sm placeholder-neutral-400 transition-colors outline-none focus:border-cft-naranja focus:ring-2 focus:ring-cft-naranja/20"
-        />
-        {buscando && (
-          <span className="absolute top-1/2 right-4 -translate-y-1/2" aria-hidden="true">
-            <svg
-              className="h-4 w-4 animate-spin text-cft-naranja"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"
-              />
-            </svg>
-          </span>
-        )}
+          {buscando && (
+            <span className="absolute top-1/2 right-4 -translate-y-1/2" aria-hidden="true">
+              <svg
+                className="h-4 w-4 animate-spin text-cft-naranja"
+                fill="none"
+                viewBox="0 0 24 24"
+              >
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                />
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4Z"
+                />
+              </svg>
+            </span>
+          )}
+        </div>
+        <p className="mt-2 px-4 text-xs text-neutral-500">
+          Escribe al menos 2 caracteres. Los resultados muestran solo nombre y
+          apellido, nunca el correo.
+        </p>
       </div>
 
       {errorAccion && (
@@ -470,16 +582,16 @@ function MisCompaneros({ alExpirarSesion }) {
         </section>
       )}
 
-      {/* mis amigos: usuarios que sigo */}
+      {/* personas que sigo */}
       <section className="space-y-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
-          Mis amigos{!cargando && ` · ${amigos.length}`}
+          Siguiendo{!cargando && !error && ` · ${amigos.length}`}
         </p>
 
         {error && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
             <p className="font-medium text-red-700">
-              No se pudieron cargar tus amigos
+              No se pudo cargar la lista de personas que sigues
             </p>
             <p className="mt-1 text-sm text-red-500">{error}</p>
             <button
@@ -548,6 +660,74 @@ function MisCompaneros({ alExpirarSesion }) {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="space-y-3">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
+          Seguidores
+          {!cargandoSeguidores &&
+            !errorSeguidores &&
+            ` · ${seguidores.length}`}
+        </p>
+
+        {errorSeguidores && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center"
+          >
+            <p className="font-medium text-red-700">
+              No se pudieron cargar tus seguidores
+            </p>
+            <p className="mt-1 text-sm text-red-500">{errorSeguidores}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-full bg-red-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {cargandoSeguidores && !errorSeguidores && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="flex animate-pulse flex-col items-center rounded-2xl border border-neutral-200 bg-white p-5"
+              >
+                <div className="h-16 w-16 rounded-full bg-neutral-200" />
+                <div className="mt-3 h-4 w-28 rounded bg-neutral-200" />
+                <div className="mt-2 h-4 w-20 rounded-full bg-neutral-100" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!cargandoSeguidores &&
+          !errorSeguidores &&
+          seguidores.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-10 text-center">
+              <p className="font-medium text-neutral-700">
+                Aún no tienes seguidores
+              </p>
+            </div>
+          )}
+
+        {!cargandoSeguidores &&
+          !errorSeguidores &&
+          seguidores.length > 0 && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {seguidores.map((usuario, indice) => (
+                <TarjetaSeguidor
+                  key={usuario.id}
+                  usuario={usuario}
+                  indice={indice}
+                  tambienSigo={siguiendoIds.has(usuario.id)}
+                />
+              ))}
+            </div>
+          )}
       </section>
 
       {/* alerta previa al dejar de seguir */}

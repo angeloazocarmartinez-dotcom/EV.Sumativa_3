@@ -50,6 +50,7 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 | POST | `/auth/register` | No | Registrar un usuario nuevo |
 | POST | `/auth/login` | No | Iniciar sesión y obtener token |
 | GET | `/auth/me` | Sí | Datos del usuario autenticado |
+| PUT | `/auth/me` | Sí | Actualizar nombre, apellido y RUT |
 | GET | `/posts` | No | Listar todos los posts |
 | GET | `/posts/:id` | No | Post completo: autor, conteos, comentarios y reacciones |
 | POST | `/posts` | Sí | Crear un post |
@@ -65,7 +66,13 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 | POST | `/comments/:commentId/reactions` | No | Reaccionar a un comentario |
 | DELETE | `/comment-reactions/:id` | No | Quitar una reacción de un comentario |
 | GET | `/users` | No | Listar usuarios |
+| GET | `/users/me/following` | Sí | Listar usuarios que sigo |
+| GET | `/users/me/followers` | Sí | Listar usuarios que me siguen |
 | GET | `/users/:id` | No | Usuario con sus posts |
+| GET | `/notifications` | Sí | Historial de notificaciones |
+| GET | `/notifications/unread-count` | Sí | Conteo de notificaciones no leídas |
+| PUT | `/notifications/:id/read` | Sí | Marcar una notificación como leída |
+| PUT | `/notifications/read-all` | Sí | Marcar todas las notificaciones como leídas |
 
 > **Reacciones y comentarios no piden token** (por ahora). Si quien
 > reacciona/comenta inició sesión, tu frontend envía `"userId": <id del usuario>`
@@ -182,12 +189,35 @@ Devuelve los datos del usuario dueño del token. **Requiere token.**
     "lastName": "Demo",
     "rut": "11.111.111-1",
     "email": "docente@cft.cl",
+    "followersCount": 4,
     "createdAt": "2026-10-28T03:15:59.615Z"
   }
 }
 ```
 
 **Errores posibles:** 401 sin token o token expirado.
+
+### PUT `/auth/me`
+
+Actualiza los datos personales del usuario autenticado. **Requiere token.**
+
+**Headers:** `Authorization: Bearer <token>`
+
+**Body:**
+
+```json
+{
+  "name": "Ana",
+  "lastName": "Pérez",
+  "rut": "20.123.456-5"
+}
+```
+
+El correo electrónico no se puede modificar. Enviar `email` en la petición
+produce un error `400`.
+
+**Errores posibles:** 400 por datos inválidos o por intentar cambiar el correo;
+401 sin token o token expirado.
 
 ---
 
@@ -631,6 +661,36 @@ Lista todos los usuarios. **No requiere token.**
       "email": "docente@cft.cl",
       "createdAt": "2026-10-28T03:15:59.615Z"
     }
+  ]
+}
+```
+
+### GET `/users/me/following`
+
+Devuelve la lista de usuarios que sigue el usuario autenticado. **Requiere
+token.**
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "following": [
+    { "id": "507f1f77bcf86cd799439011", "name": "Docente", "lastName": "Demo" }
+  ]
+}
+```
+
+### GET `/users/me/followers`
+
+Devuelve la lista de usuarios que siguen al usuario autenticado. **Requiere
+token.**
+
+**Respuesta `200 OK`:**
+
+```json
+{
+  "followers": [
+    { "id": "507f1f77bcf86cd799439011", "name": "Docente", "lastName": "Demo" }
   ]
 }
 ```

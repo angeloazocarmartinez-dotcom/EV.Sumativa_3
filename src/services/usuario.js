@@ -19,14 +19,24 @@ export async function buscarUsuarios(texto) {
   return datos.users
 }
 
-// GET /users/me/following → { following } con los usuarios que sigo
-export async function obtenerAmigos() {
+// GET /users/me/following → { following } con las personas que sigo
+export async function obtenerSiguiendo() {
   const datos = await apiFetch(
     '/users/me/following',
     {},
-    'No se pudieron obtener tus amigos',
+    'No se pudo obtener la lista de personas que sigues',
   )
   return datos.following
+}
+
+// GET /users/me/followers → { followers } con las personas que me siguen
+export async function obtenerSeguidores() {
+  const datos = await apiFetch(
+    '/users/me/followers',
+    {},
+    'No se pudo obtener la lista de seguidores',
+  )
+  return datos.followers
 }
 
 // POST /users/:id/follow → { following: true, followersCount }
@@ -59,6 +69,29 @@ export async function iniciarSesion(credenciales) {
       body: JSON.stringify(credenciales),
     },
     'No se pudo iniciar sesión',
+  )
+}
+
+// GET /auth/me → { user } con los datos del usuario autenticado
+export async function obtenerPerfil() {
+  const datos = await apiFetch(
+    '/auth/me',
+    {},
+    'No se pudo obtener tu perfil',
+  )
+  return datos.user
+}
+
+// PUT /auth/me solo acepta name, lastName y rut; email no se puede modificar
+export async function actualizarPerfil({ name, lastName, rut }) {
+  return apiFetch(
+    '/auth/me',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, lastName, rut }),
+    },
+    'No se pudo actualizar tu perfil',
   )
 }
 

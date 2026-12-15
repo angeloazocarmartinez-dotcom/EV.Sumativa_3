@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import Acceso from './pages/Acceso'
+import CampanaNotificaciones from './components/CampanaNotificaciones'
 import MiMural from './pages/MiMural'
-import MisCompaneros from './pages/MisCompaneros'
 import Mural from './pages/Mural'
+import Perfil from './pages/Perfil'
 import Publicaciones from './pages/Publicaciones'
 import { conectarStream, desconectarStream } from './services/stream'
 
@@ -27,6 +28,7 @@ function usuarioGuardado() {
 
 function App() {
   const [usuario, setUsuario] = useState(usuarioGuardado)
+  const [mensajeAcceso, setMensajeAcceso] = useState('')
 
   // el canal de tiempo real vive mientras haya sesión: se abre al entrar
   // (o al recargar con sesión guardada) y se cierra al salir
@@ -39,18 +41,32 @@ function App() {
   function entrar(datos) {
     localStorage.setItem('token', datos.token)
     localStorage.setItem('user', JSON.stringify(datos.user))
+    setMensajeAcceso('')
     setUsuario(datos.user)
   }
 
-  function salir() {
+  const salir = useCallback(() => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     setUsuario(null)
-  }
+  }, [])
+
+  const expirarSesion = useCallback(() => {
+    setMensajeAcceso('Tu sesión expiró o dejó de ser válida. Inicia sesión nuevamente.')
+    salir()
+  }, [salir])
+
+  const actualizarUsuario = useCallback((datos) => {
+    const usuarioActualizado = { ...(usuarioGuardado() || {}), ...datos }
+    localStorage.setItem('user', JSON.stringify(usuarioActualizado))
+    setUsuario(usuarioActualizado)
+  }, [])
 
   // sin sesión no se puede ver nada de la app: solo la pantalla de acceso
   if (!usuario || !localStorage.getItem('token')) {
-    return <Acceso alEntrar={entrar} />
+    return (
+      <Acceso alEntrar={entrar} mensajeInicial={mensajeAcceso} />
+    )
   }
 
   return (
@@ -100,34 +116,23 @@ function App() {
                 </svg>
                 Mi mural
               </NavLink>
-              <NavLink to="/mis-companeros" className={linkNav}>
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1.8}
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
-                  />
-                </svg>
-                Mis compañeros
-              </NavLink>
             </div>
 
             <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3 sm:ml-0 sm:gap-3">
-              <span className="flex items-center gap-2">
+              <CampanaNotificaciones alExpirarSesion={expirarSesion} />
+              <NavLink
+                to="/perfil"
+                aria-label={`Abrir perfil de ${usuario.name || 'usuario'}`}
+                title="Abrir mi perfil"
+                className="flex items-center gap-2 rounded-full transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cft-naranja"
+              >
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white">
                   {usuario.name?.[0]?.toUpperCase() || 'U'}
                 </span>
                 <span className="hidden max-w-32 truncate text-sm font-medium text-cft-carbon sm:inline">
                   {usuario.name} {usuario.lastName}
                 </span>
-              </span>
+              </NavLink>
               <button
                 type="button"
                 onClick={salir}
@@ -159,24 +164,36 @@ function App() {
             <Route
               path="/"
               element={
-                <Publicaciones usuario={usuario} alExpirarSesion={salir} />
+                <Publicaciones
+                  usuario={usuario}
+                  alExpirarSesion={expirarSesion}
+                />
               }
             />
             <Route
               path="/mi-mural"
               element={
-                <MiMural usuario={usuario} alExpirarSesion={salir} />
+                <MiMural usuario={usuario} alExpirarSesion={expirarSesion} />
               }
             />
             <Route
               path="/mi-mural/:id"
               element={
-                <Mural usuario={usuario} alExpirarSesion={salir} />
+                <Mural usuario={usuario} alExpirarSesion={expirarSesion} />
               }
             />
             <Route
               path="/mis-companeros"
-              element={<MisCompaneros alExpirarSesion={salir} />}
+              element={<Navigate to="/perfil" replace />}
+            />
+            <Route
+              path="/perfil"
+              element={
+                <Perfil
+                  alExpirarSesion={expirarSesion}
+                  alActualizarPerfil={actualizarUsuario}
+                />
+              }
             />
             <Route
               path="/publicaciones"
